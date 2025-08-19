@@ -97,6 +97,7 @@ struct websocket_pvt {
 #define MEDIA_START "MEDIA_START"
 #define MEDIA_XON "MEDIA_XON"
 #define MEDIA_XOFF "MEDIA_XOFF"
+#define DTMF_PRESSED "DTMF_PRESSED"
 #define QUEUE_DRAINED "QUEUE_DRAINED"
 #define DRIVER_STATUS "STATUS"
 #define MEDIA_BUFFERING_COMPLETED "MEDIA_BUFFERING_COMPLETED"
@@ -112,6 +113,7 @@ static int webchan_call(struct ast_channel *ast, const char *dest, int timeout);
 static struct ast_frame *webchan_read(struct ast_channel *ast);
 static int webchan_write(struct ast_channel *ast, struct ast_frame *f);
 static int webchan_hangup(struct ast_channel *ast);
+static int webchan_send_dtmf(struct ast_channel *ast, char digit, unsigned int duration);
 
 static struct ast_channel_tech websocket_tech = {
 	.type = "WebSocket",
@@ -121,6 +123,7 @@ static struct ast_channel_tech websocket_tech = {
 	.read = webchan_read,
 	.write = webchan_write,
 	.hangup = webchan_hangup,
+	.send_digit_end = webchan_send_dtmf,
 };
 
 static void set_channel_format(struct websocket_pvt * instance,
@@ -1278,6 +1281,26 @@ static int webchan_hangup(struct ast_channel *ast)
 	/* Clean up the reference from adding the instance to the channel */
 	ao2_cleanup(instance);
 
+	return 0;
+}
+
+/*! \brief Function called when we should write a DTMF frame to the channel */
+static int webchan_send_dtmf(struct ast_channel *ast, char digit, unsigned int duration)
+{
+	struct websocket_pvt *instance = ast_channel_tech_pvt(ast);
+	if (!instance) {
+		return -1;
+	}
+
+	RAII_VAR(char *, command, NULL, ast_free);
+	ast_asprintf(&command, "%s digit:%s duration:%s", DTMF_PRESSED, digit, duration);
+
+	ast_debug(4, "%s: WebSocket sending %s\n", ast_channel_name(instance->channel), command);
+	res = ast_websocket_write_string(instance->websocket, command);
+	if (res != 0) {
+		ast_log(LOG_ERROR, "%s: Failed to send DTMF_PRESSED\n", ast_channel_name(instance->channel));
+		return NULL;
+	}
 	return 0;
 }
 
